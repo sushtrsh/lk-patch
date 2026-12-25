@@ -64,10 +64,11 @@ download the `lk_a_patched` artifact.
 Input handling:
 - Default: put one of `lk.img`, `lk_a.img`, `lk.bin`, `lk_a.bin` in the repo
   root and run the workflow.
-- Optional `lk_repo` input: `owner/repo` or a git URL of another repo that
-  contains the LK image. `lk_ref` picks a branch/tag/commit and `lk_path` picks
-  a file path inside that repo (default: auto-detect the names above in its
-  root). For a private source repo, set a secret `LK_REPO_TOKEN`.
+- Optional `lk_repo` input: `owner/repo`, a git URL, or a direct file URL
+  (for example a GitHub `.../blob/<ref>/<file>` or `raw.githubusercontent.com`
+  link). `lk_ref` and `lk_path` pick a branch/tag/commit and file path inside
+  a repo source (default: auto-detect the names above in its root). For a
+  private source, set a secret `LK_REPO_TOKEN`.
 
 Flashing (device-side, user's choice of tool):
 

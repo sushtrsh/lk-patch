@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       lk_repo:
-        description: 'Optional repo containing the LK image (owner/repo or URL). Empty = use LK in this repo root.'
+        description: 'Optional source: owner/repo, git URL, or direct file URL (GitHub blob/raw link). Empty = use LK in this repo root.'
         required: false
         default: ''
         type: string
@@ -45,53 +45,85 @@ jobs:
           set -euo pipefail
           candidates=(lk.img lk_a.img lk.bin lk_a.bin)
           src_dir="."
+          input=""
 
           if [ -n "$LK_REPO" ]; then
-            tmp="$RUNNER_TEMP/lk-src"
-            rm -rf "$tmp"
-            mkdir -p "$tmp"
-            repo="$LK_REPO"
-            case "$repo" in
-              http://*|https://*|git@*) url="$repo" ;;
-              *)
-                repo="${repo%.git}"
-                url="https://github.com/${repo}.git"
-                if [ -n "$LK_TOKEN" ]; then
-                  echo "::add-mask::$LK_TOKEN"
-                  url="https://x-access-token:${LK_TOKEN}@github.com/${repo}.git"
-                fi
-                ;;
-            esac
-            if [ -n "$LK_REF" ]; then
-              git -C "$tmp" init -q
-              git -C "$tmp" remote add origin "$url"
-              git -C "$tmp" fetch -q --depth 1 origin "$LK_REF"
-              git -C "$tmp" checkout -q FETCH_HEAD
-            else
-              git clone -q --depth 1 "$url" "$tmp"
+            file_url=""
+            if [[ "$LK_REPO" =~ ^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$ ]]; then
+              path="${BASH_REMATCH[3]%%\?*}"
+              path="${path%%#*}"
+              file_url="https://raw.githubusercontent.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${path}"
+            elif [[ "$LK_REPO" =~ ^https?://github\.com/([^/]+)/([^/]+)/raw/(.+)$ ]]; then
+              path="${BASH_REMATCH[3]%%\?*}"
+              path="${path%%#*}"
+              file_url="https://raw.githubusercontent.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${path}"
+            elif [[ "$LK_REPO" == http://* || "$LK_REPO" == https://* ]]; then
+              case "$LK_REPO" in
+                *.img|*.img\?*|*.img#*|*.bin|*.bin\?*|*.bin#*|*raw.githubusercontent.com/*) file_url="$LK_REPO" ;;
+              esac
             fi
-            src_dir="$tmp"
-            echo "source repo: $LK_REPO${LK_REF:+ @ $LK_REF}"
-          fi
 
-          input=""
-          if [ -n "$LK_PATH" ]; then
-            if [ ! -f "$src_dir/$LK_PATH" ]; then
-              echo "ERROR: $LK_PATH not found in $src_dir"
-              find "$src_dir" -maxdepth 2 -type f | head -50
-              exit 1
-            fi
-            input="$src_dir/$LK_PATH"
-          else
-            for c in "${candidates[@]}"; do
-              if [ -f "$src_dir/$c" ]; then
-                input="$src_dir/$c"
-                break
+            if [ -n "$file_url" ]; then
+              file_url="${file_url%%\?*}"
+              mkdir -p "$RUNNER_TEMP/lk-src"
+              out="$RUNNER_TEMP/lk-src/$(basename "$file_url")"
+              echo "downloading LK file: $file_url"
+              if [ -n "$LK_TOKEN" ]; then
+                echo "::add-mask::$LK_TOKEN"
+                curl -fsSL -H "Authorization: Bearer ${LK_TOKEN}" -o "$out" "$file_url"
+              else
+                curl -fsSL -o "$out" "$file_url"
               fi
-            done
+              input="$out"
+              echo "source url: $LK_REPO"
+            else
+              tmp="$RUNNER_TEMP/lk-src"
+              rm -rf "$tmp"
+              mkdir -p "$tmp"
+              repo="$LK_REPO"
+              case "$repo" in
+                http://*|https://*|git@*) url="$repo" ;;
+                *)
+                  repo="${repo%.git}"
+                  url="https://github.com/${repo}.git"
+                  if [ -n "$LK_TOKEN" ]; then
+                    echo "::add-mask::$LK_TOKEN"
+                    url="https://x-access-token:${LK_TOKEN}@github.com/${repo}.git"
+                  fi
+                  ;;
+              esac
+              if [ -n "$LK_REF" ]; then
+                git -C "$tmp" init -q
+                git -C "$tmp" remote add origin "$url"
+                git -C "$tmp" fetch -q --depth 1 origin "$LK_REF"
+                git -C "$tmp" checkout -q FETCH_HEAD
+              else
+                git clone -q --depth 1 "$url" "$tmp"
+              fi
+              src_dir="$tmp"
+              echo "source repo: $LK_REPO${LK_REF:+ @ $LK_REF}"
+            fi
           fi
 
           if [ -z "$input" ]; then
+            if [ -n "$LK_PATH" ]; then
+              if [ ! -f "$src_dir/$LK_PATH" ]; then
+                echo "ERROR: $LK_PATH not found in $src_dir"
+                find "$src_dir" -maxdepth 2 -type f | head -50
+                exit 1
+              fi
+              input="$src_dir/$LK_PATH"
+            else
+              for c in "${candidates[@]}"; do
+                if [ -f "$src_dir/$c" ]; then
+                  input="$src_dir/$c"
+                  break
+                fi
+              done
+            fi
+          fi
+
+          if [ -z "$input" ] || [ ! -f "$input" ]; then
             echo "ERROR: no LK image found in $src_dir (expected one of: ${candidates[*]})"
             find "$src_dir" -maxdepth 2 -type f | head -50
             exit 1
