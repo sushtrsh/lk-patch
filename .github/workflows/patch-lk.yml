@@ -2,10 +2,29 @@ name: Patch X6885 LK
 
 on:
   workflow_dispatch:
+    inputs:
+      lk_repo:
+        description: 'Optional repo containing the LK image (owner/repo or URL). Empty = use LK in this repo root.'
+        required: false
+        default: ''
+        type: string
+      lk_ref:
+        description: 'Optional branch, tag or commit of lk_repo (default: default branch).'
+        required: false
+        default: ''
+        type: string
+      lk_path:
+        description: 'Optional path/filename inside the source (default: auto-detect lk.img, lk_a.img, lk.bin, lk_a.bin in root).'
+        required: false
+        default: ''
+        type: string
   push:
     paths:
       - 'scripts/**'
+      - 'lk.img'
       - 'lk_a.img'
+      - 'lk.bin'
+      - 'lk_a.bin'
       - '.github/workflows/patch-lk.yml'
 
 permissions:
@@ -17,6 +36,73 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve LK input
+        shell: bash
+        env:
+          LK_REPO: ${{ inputs.lk_repo }}
+          LK_REF: ${{ inputs.lk_ref }}
+          LK_PATH: ${{ inputs.lk_path }}
+          LK_TOKEN: ${{ secrets.LK_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          candidates=(lk.img lk_a.img lk.bin lk_a.bin)
+          src_dir="."
+
+          if [ -n "$LK_REPO" ]; then
+            tmp="$RUNNER_TEMP/lk-src"
+            rm -rf "$tmp"
+            mkdir -p "$tmp"
+            repo="$LK_REPO"
+            case "$repo" in
+              http://*|https://*|git@*) url="$repo" ;;
+              *)
+                repo="${repo%.git}"
+                url="https://github.com/${repo}.git"
+                if [ -n "$LK_TOKEN" ]; then
+                  echo "::add-mask::$LK_TOKEN"
+                  url="https://x-access-token:${LK_TOKEN}@github.com/${repo}.git"
+                fi
+                ;;
+            esac
+            if [ -n "$LK_REF" ]; then
+              git -C "$tmp" init -q
+              git -C "$tmp" remote add origin "$url"
+              git -C "$tmp" fetch -q --depth 1 origin "$LK_REF"
+              git -C "$tmp" checkout -q FETCH_HEAD
+            else
+              git clone -q --depth 1 "$url" "$tmp"
+            fi
+            src_dir="$tmp"
+            echo "source repo: $LK_REPO${LK_REF:+ @ $LK_REF}"
+          fi
+
+          input=""
+          if [ -n "$LK_PATH" ]; then
+            if [ ! -f "$src_dir/$LK_PATH" ]; then
+              echo "ERROR: $LK_PATH not found in $src_dir"
+              find "$src_dir" -maxdepth 2 -type f | head -50
+              exit 1
+            fi
+            input="$src_dir/$LK_PATH"
+          else
+            for c in "${candidates[@]}"; do
+              if [ -f "$src_dir/$c" ]; then
+                input="$src_dir/$c"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$input" ]; then
+            echo "ERROR: no LK image found in $src_dir (expected one of: ${candidates[*]})"
+            find "$src_dir" -maxdepth 2 -type f | head -50
+            exit 1
+          fi
+
+          echo "LK input: $input ($(stat -c%s "$input") bytes)"
+          echo "LK_INPUT=$input" >> "$GITHUB_ENV"
+          echo "LK_NAME=$(basename "$input")" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -25,15 +111,16 @@ jobs:
         run: python3 -m pip install --quiet capstone
 
       - name: Apply LK patch
-        run: python3 scripts/patch_lk.py lk_a.img lk_a_patched.img
+        run: python3 scripts/patch_lk.py "$LK_INPUT" lk_a_patched.img
 
       - name: Verify diff
         run: |
-          sha256sum lk_a.img lk_a_patched.img | tee sha256sums.txt
-          cmp -l lk_a.img lk_a_patched.img > cmp.txt || true
-          echo "changed bytes: $(wc -l < cmp.txt)"
+          sha256sum "$LK_INPUT" lk_a_patched.img | tee sha256sums.txt
+          cmp -l "$LK_INPUT" lk_a_patched.img > cmp.txt || true
+          changed=$(wc -l < cmp.txt)
+          echo "changed bytes: $changed"
           cat cmp.txt
-          test -s cmp.txt
+          test "$changed" -eq 17
 
       - name: Upload patched image
         uses: actions/upload-artifact@v4

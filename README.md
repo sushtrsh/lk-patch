@@ -54,10 +54,20 @@ bootloader still verifies `lk_a`, and the device is unlocked (`seccfg` unlocked,
 
 ```bash
 python3 scripts/patch_lk.py lk_a.img lk_a_patched.img
+# or auto-detect lk.img / lk_a.img / lk.bin / lk_a.bin in the current directory:
+python3 scripts/patch_lk.py
 ```
 
 GitHub Actions: run the `Patch X6885 LK` workflow (workflow_dispatch or push);
 download the `lk_a_patched` artifact.
+
+Input handling:
+- Default: put one of `lk.img`, `lk_a.img`, `lk.bin`, `lk_a.bin` in the repo
+  root and run the workflow.
+- Optional `lk_repo` input: `owner/repo` or a git URL of another repo that
+  contains the LK image. `lk_ref` picks a branch/tag/commit and `lk_path` picks
+  a file path inside that repo (default: auto-detect the names above in its
+  root). For a private source repo, set a secret `LK_REPO_TOKEN`.
 
 Flashing (device-side, user's choice of tool):
 

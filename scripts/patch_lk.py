@@ -32,6 +32,10 @@ No verification code / certificates are touched; unlocked seccfg required
 (same as any modified LK).
 
 Usage: patch_lk.py <input lk_a.img> <output image>
+       patch_lk.py
+
+With no arguments, auto-detects the first existing file among lk.img, lk_a.img,
+lk.bin, lk_a.bin in the current directory and writes lk_a_patched.img.
 
 The input is accepted based on the bytes around/at the patch sites, not on a
 full-image sha256: the LK container header must be valid and every anchor and
@@ -80,13 +84,26 @@ def le32(data: bytes | bytearray, off: int) -> int:
     return struct.unpack_from("<I", data, off)[0]
 
 
+LK_INPUT_NAMES = ("lk.img", "lk_a.img", "lk.bin", "lk_a.bin")
+DEFAULT_OUTPUT = "lk_a_patched.img"
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    args = argv[1:]
+    if not args:
+        found = next((Path(n) for n in LK_INPUT_NAMES if Path(n).is_file()), None)
+        if found is None:
+            print(f"ERROR: no LK image found in current directory (looked for: {', '.join(LK_INPUT_NAMES)})")
+            return 1
+        print(f"auto-detected input: {found}")
+        src = found
+        dst = Path(DEFAULT_OUTPUT)
+    elif len(args) == 2:
+        src = Path(args[0])
+        dst = Path(args[1])
+    else:
         print(__doc__)
         return 2
-
-    src = Path(argv[1])
-    dst = Path(argv[2])
 
     raw = src.read_bytes()
     print(f"input : {src} ({len(raw)} bytes)")
