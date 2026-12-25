@@ -66,9 +66,8 @@ Input handling:
   root and run the workflow.
 - Optional `lk_repo` input: `owner/repo`, a git URL, or a direct file URL
   (for example a GitHub `.../blob/<ref>/<file>` or `raw.githubusercontent.com`
-  link). `lk_ref` and `lk_path` pick a branch/tag/commit and file path inside
-  a repo source (default: auto-detect the names above in its root). For a
-  private source, set a secret `LK_REPO_TOKEN`.
+  link). Default auto-detects `lk.img`, `lk_a.img`, `lk.bin`, or `lk_a.bin` in
+  the source root. For a private source, set a secret `LK_REPO_TOKEN`.
 
 Flashing (device-side, user's choice of tool):
 

@@ -8,16 +8,6 @@ on:
         required: false
         default: ''
         type: string
-      lk_ref:
-        description: 'Optional branch, tag or commit of lk_repo (default: default branch).'
-        required: false
-        default: ''
-        type: string
-      lk_path:
-        description: 'Optional path/filename inside the source (default: auto-detect lk.img, lk_a.img, lk.bin, lk_a.bin in root).'
-        required: false
-        default: ''
-        type: string
   push:
     paths:
       - 'lk.img'
@@ -38,8 +28,6 @@ jobs:
         shell: bash
         env:
           LK_REPO: ${{ inputs.lk_repo }}
-          LK_REF: ${{ inputs.lk_ref }}
-          LK_PATH: ${{ inputs.lk_path }}
           LK_TOKEN: ${{ secrets.LK_REPO_TOKEN }}
         run: |
           set -euo pipefail
@@ -92,35 +80,19 @@ jobs:
                   fi
                   ;;
               esac
-              if [ -n "$LK_REF" ]; then
-                git -C "$tmp" init -q
-                git -C "$tmp" remote add origin "$url"
-                git -C "$tmp" fetch -q --depth 1 origin "$LK_REF"
-                git -C "$tmp" checkout -q FETCH_HEAD
-              else
-                git clone -q --depth 1 "$url" "$tmp"
-              fi
+              git clone -q --depth 1 "$url" "$tmp"
               src_dir="$tmp"
-              echo "source repo: $LK_REPO${LK_REF:+ @ $LK_REF}"
+              echo "source repo: $LK_REPO"
             fi
           fi
 
           if [ -z "$input" ]; then
-            if [ -n "$LK_PATH" ]; then
-              if [ ! -f "$src_dir/$LK_PATH" ]; then
-                echo "ERROR: $LK_PATH not found in $src_dir"
-                find "$src_dir" -maxdepth 2 -type f | head -50
-                exit 1
+            for c in "${candidates[@]}"; do
+              if [ -f "$src_dir/$c" ]; then
+                input="$src_dir/$c"
+                break
               fi
-              input="$src_dir/$LK_PATH"
-            else
-              for c in "${candidates[@]}"; do
-                if [ -f "$src_dir/$c" ]; then
-                  input="$src_dir/$c"
-                  break
-                fi
-              done
-            fi
+            done
           fi
 
           if [ -z "$input" ] || [ ! -f "$input" ]; then
