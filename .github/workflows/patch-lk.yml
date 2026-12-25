@@ -20,12 +20,10 @@ on:
         type: string
   push:
     paths:
-      - 'scripts/**'
       - 'lk.img'
       - 'lk_a.img'
       - 'lk.bin'
       - 'lk_a.bin'
-      - '.github/workflows/patch-lk.yml'
 
 permissions:
   contents: read
